@@ -106,26 +106,37 @@ add_filter('plugin_action_links_' . plugin_basename(__FILE__), function ($links)
     return $links;
 });
 
-/* ---------- Обновления из релизов GitHub ---------- */
-/* Новый релиз: тег vX.Y.Z + приложенный файл tkg-calculator.zip (папка tkg-calculator/ внутри).
+/* ---------- Обновления из GitHub ---------- */
+/* Источник 1: последний релиз (тег vX.Y.Z + приложенный tkg-calculator.zip).
+ * Источник 2 (если релиза нет): заголовок Version в tkg-calculator.php ветки main + архив ветки.
  * WordPress покажет обновление в «Плагинах»; проверка — раз в 6 часов. */
+
+function tkg_calc_http_get($url) {
+    $res = wp_remote_get($url, array('timeout' => 10, 'headers' => array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'tkg-calculator')));
+    if (is_wp_error($res) || wp_remote_retrieve_response_code($res) !== 200) return null;
+    return wp_remote_retrieve_body($res);
+}
 
 function tkg_calc_latest_release($force = false) {
     $cached = get_transient('tkg_calc_release');
     if (!$force && $cached !== false) return $cached;
-    $res = wp_remote_get('https://api.github.com/repos/' . TKG_CALC_REPO . '/releases/latest', array(
-        'timeout' => 10,
-        'headers' => array('Accept' => 'application/vnd.github+json', 'User-Agent' => 'tkg-calculator'),
-    ));
     $out = array();
-    if (!is_wp_error($res) && wp_remote_retrieve_response_code($res) === 200) {
-        $j = json_decode(wp_remote_retrieve_body($res), true);
-        if (is_array($j) && !empty($j['tag_name'])) {
-            $pkg = '';
-            foreach ((array) ($j['assets'] ?? array()) as $a) {
-                if (($a['name'] ?? '') === 'tkg-calculator.zip') { $pkg = $a['browser_download_url']; break; }
-            }
-            $out = array('version' => ltrim($j['tag_name'], 'vV'), 'package' => $pkg, 'url' => $j['html_url'] ?? '', 'notes' => $j['body'] ?? '');
+    $body = tkg_calc_http_get('https://api.github.com/repos/' . TKG_CALC_REPO . '/releases/latest');
+    $j = $body ? json_decode($body, true) : null;
+    if (is_array($j) && !empty($j['tag_name'])) {
+        $pkg = '';
+        foreach ((array) ($j['assets'] ?? array()) as $a) {
+            if (($a['name'] ?? '') === 'tkg-calculator.zip') { $pkg = $a['browser_download_url']; break; }
+        }
+        if ($pkg === '') $pkg = $j['zipball_url'] ?? '';
+        $out = array('version' => ltrim($j['tag_name'], 'vV'), 'package' => $pkg, 'url' => $j['html_url'] ?? '', 'notes' => $j['body'] ?? '');
+    }
+    if (empty($out)) {
+        $php = tkg_calc_http_get('https://raw.githubusercontent.com/' . TKG_CALC_REPO . '/main/tkg-calculator.php');
+        if ($php && preg_match('/^\s*\*\s*Version:\s*([0-9][0-9.]*)/m', $php, $m)) {
+            $notes = (string) tkg_calc_http_get('https://raw.githubusercontent.com/' . TKG_CALC_REPO . '/main/CHANGELOG.md');
+            $out = array('version' => $m[1], 'package' => 'https://github.com/' . TKG_CALC_REPO . '/archive/refs/heads/main.zip',
+                'url' => 'https://github.com/' . TKG_CALC_REPO, 'notes' => $notes);
         }
     }
     set_transient('tkg_calc_release', $out, 6 * HOUR_IN_SECONDS);
@@ -158,6 +169,16 @@ add_filter('plugins_api', function ($res, $action, $args) {
         'sections' => array('changelog' => nl2br(esc_html($rel['notes'] ?? ''))),
     );
 }, 10, 3);
+
+/* Архивы GitHub распаковываются в папку вида tkg-calculator-main/ — переименовываем в tkg-calculator/. */
+add_filter('upgrader_source_selection', function ($source, $remote_source, $upgrader, $hook_extra = array()) {
+    global $wp_filesystem;
+    if (($hook_extra['plugin'] ?? '') !== plugin_basename(TKG_CALC_FILE)) return $source;
+    $want = trailingslashit($remote_source) . 'tkg-calculator/';
+    if (untrailingslashit($source) === untrailingslashit($want)) return $source;
+    if ($wp_filesystem && $wp_filesystem->move($source, $want, true)) return $want;
+    return new WP_Error('tkg_calc_rename', 'Не удалось переименовать папку обновления.');
+}, 10, 4);
 
 /* Сброс кеша проверки после обновления плагина. */
 add_action('upgrader_process_complete', function () { delete_transient('tkg_calc_release'); });
