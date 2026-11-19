@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TKG Calculator
  * Description: Калькулятор грузоперевозок ТК «Грузовоз». Шорткод [tkg_calculator]. Тарифы — «Настройки → Калькулятор». Обновления — из релизов GitHub vpnkurs/tkg-calculator.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: КУРС
  * Requires PHP: 7.4
  * Update URI: https://github.com/vpnkurs/tkg-calculator
@@ -10,7 +10,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('TKG_CALC_VERSION', '1.0.0');
+define('TKG_CALC_VERSION', '1.0.1');
 define('TKG_CALC_FILE', __FILE__);
 define('TKG_CALC_DIR', plugin_dir_path(__FILE__));
 define('TKG_CALC_URL', plugin_dir_url(__FILE__));
@@ -32,21 +32,20 @@ function tkg_calc_tariffs_json() {
 
 /* ---------- Шорткод ---------- */
 
-add_action('wp_enqueue_scripts', function () {
+/* Регистрация на init: в блочной теме шорткод выполняется раньше wp_enqueue_scripts. */
+add_action('init', function () {
     wp_register_style('tkg-calc', TKG_CALC_URL . 'assets/calc.css', array(), TKG_CALC_VERSION);
     wp_register_script('tkg-calc', TKG_CALC_URL . 'assets/calc.js', array(), TKG_CALC_VERSION, true);
 });
 
 add_shortcode('tkg_calculator', function () {
     wp_enqueue_style('tkg-calc');
-    $key = trim((string) get_option('tkg_calc_dadata_key', ''));
-    if ($key !== '') {
-        wp_add_inline_script('tkg-calc', 'window.TKG_DD_KEY=' . wp_json_encode($key) . ';', 'before');
-    }
     wp_enqueue_script('tkg-calc');
+    $key = trim((string) get_option('tkg_calc_dadata_key', ''));
 
     $tariffs = json_decode(tkg_calc_tariffs_json(), true);
     ob_start();
+    if ($key !== '') echo '<script>window.TKG_DD_KEY=' . wp_json_encode($key) . ';</script>';
     echo '<div id="fc-calc" data-version="' . esc_attr(TKG_CALC_VERSION) . '">';
     include TKG_CALC_DIR . 'templates/form.php';
     echo '<script type="application/json" id="fc-tariff">' . wp_json_encode($tariffs, JSON_UNESCAPED_UNICODE) . '</script>';
