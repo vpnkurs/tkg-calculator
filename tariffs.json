@@ -1,0 +1,28 @@
+{
+ "vehicles": [
+  {
+   "name": "Грузовой до 1,5 т",
+   "packs": [
+    {"h": 2, "km": 50, "net": 8000},
+    {"h": 4, "km": 100, "net": 14000},
+    {"h": 6, "km": 150, "net": 18000},
+    {"h": 8, "km": 200, "net": 20000}
+   ],
+   "extraHour": {"net": 2000},
+   "extraKm": {"net": 50}
+  }
+ ],
+ "podachaKm": 40,
+ "tentBok": 1000,
+ "tentTop": 2000,
+ "extraPoint": 1000,
+ "adr": 2000,
+ "loader": {"rate": 950, "minHours": 4},
+ "maxHours": 16,
+ "inter": {
+  "fromKm": 100,
+  "both": false,
+  "base": {"net": 8000},
+  "km": {"net": 50}
+ }
+}
