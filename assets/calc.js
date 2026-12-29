@@ -195,9 +195,10 @@ function ac(key){
     if(sel>=0){inp.setAttribute("aria-activedescendant","fc-"+key+"-o"+sel);list.children[sel].scrollIntoView({block:"nearest"})}
   }
   function pick(a){inp.value=a.full;addr[key]=a;items=[];seq++;close();updateRoute()}
-  inp.addEventListener("input",function(){
+  inp.addEventListener("input",function(e){
     seq++;items=[];close();var had=addr[key];addr[key]=null;clearTimeout(timer);
     if(had)updateRoute();
+    if(e.detail==="swap")return;
     var q=inp.value.trim();
     if(q.length<3){items=[];close();return}
     timer=setTimeout(function(){var my=++seq;geocode(q).then(function(r){if(my!==seq||document.activeElement!==inp)return;items=r;sel=-1;render()}).catch(function(){})},300);
@@ -246,6 +247,28 @@ function addStop(type){
 $("fc-add-load").onclick=function(){addStop("Дополнительная погрузка")};
 $("fc-add-unload").onclick=function(){addStop("Дополнительная выгрузка")};
 ac("from");ac("to");
+var swap=document.createElement("button");
+swap.type="button";
+swap.id="fc-swap";
+swap.textContent="⇅ Поменять адреса";
+swap.title="Поменять местами первую погрузку и последнюю выгрузку";
+$("fc-add-unload").insertAdjacentElement("afterend",swap);
+swap.addEventListener("click",function(){
+  var from=$("fc-from"),to=$("fc-to"),start=addr.from,end=addr.to;
+  var value=from.value;
+  from.value=to.value;
+  to.value=value;
+  // Отменяем устаревшие подсказки для обоих полей.
+  addr.from=addr.to=null;
+  from.dispatchEvent(new CustomEvent("input",{detail:"swap"}));
+  to.dispatchEvent(new CustomEvent("input",{detail:"swap"}));
+  addr.from=end;
+  addr.to=start;
+  updateRoute();
+  [from,to].forEach(function(field){
+    if(field.value.trim()&&!addr[field===from?"from":"to"])field.dispatchEvent(new Event("blur"));
+  });
+});
 $("fc-back").addEventListener("change",updateRoute);
 $("fc-pod").addEventListener("input",function(){podSeq++;podMsg=addr.from?"Подача изменена вручную.":"";podErr=false;podHint.textContent=podMsg;podHint.className="fc-hint"});
 
