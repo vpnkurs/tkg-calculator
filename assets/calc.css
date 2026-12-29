@@ -33,7 +33,27 @@
 #fc-calc .fc-inter{margin-top:14px;padding:12px 14px;border:1px dashed var(--line);border-radius:6px;font-size:.9rem}
 #fc-calc .fc-inter a{color:var(--accent)}
 
-#fc-calc .fc-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-#fc-calc .fc-actions button{background:transparent;color:inherit;border:1px solid #929aa6;border-radius:6px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer}
-#fc-calc .fc-actions button:hover{border-color:#e30613}
+
+#fc-calc .fc-actions{display:flex;flex-wrap:wrap;gap:14px;margin:15px 0 23px}
+#fc-calc #fc-add-load,#fc-calc label[for="fc-from"],#fc-calc .fc-loading{--top:#108360;--base:#006749;--edge:#004c36}
+#fc-calc #fc-add-unload,#fc-calc label[for="fc-to"],#fc-calc .fc-unloading{--top:#276dcc;--base:#164eaa;--edge:#0d387b}
+#fc-calc #fc-swap{--top:#586b83;--base:#384a61;--edge:#223247}
+#fc-calc label:is([for="fc-from"],[for="fc-to"],.fc-loading,.fc-unloading)::before{
+  content:"";display:inline-block;width:10px;height:10px;margin-right:8px;border-radius:50%;background:var(--base)
+}
+#fc-calc .fc-actions button{
+  flex:1 1 auto;min-height:44px;padding:10px 13px;font:bold 15px Arial,sans-serif;color:white;
+  border:1px solid var(--base);border-radius:9px;background:linear-gradient(var(--top),var(--base));
+  box-shadow:inset 0 1px #ffffff50,0 4px var(--edge),0 6px 8px #18233129;
+  cursor:pointer;transition:transform .1s,box-shadow .1s,filter .1s
+}
+#fc-calc .fc-actions button::first-letter{font-size:20px;line-height:1}
+#fc-calc .fc-actions button:hover{filter:brightness(1.09);transform:translateY(-1px)}
+#fc-calc .fc-actions button:active{transform:translateY(3px);box-shadow:0 1px var(--edge),inset 0 2px 4px #0002}
+#fc-calc .fc-actions button:focus-visible{outline:3px solid currentColor;outline-offset:3px;box-shadow:0 0 0 6px #276dcc}
+#fc-calc #fc-stops button{flex:none;background:white;color:#ae2332;border:1px solid #ebc4c8;box-shadow:none;min-height:36px}
+#fc-calc #fc-stops button::first-letter{font-size:inherit}
+#fc-calc #fc-stops button:hover{background:#fff0f1}
+@media(max-width:540px){#fc-calc .fc-actions button{width:100%;min-height:48px}}
+@media(prefers-reduced-motion:reduce){#fc-calc .fc-actions button{transition:none}}
 #fc-calc input[readonly]{background:rgba(128,140,150,.1)}

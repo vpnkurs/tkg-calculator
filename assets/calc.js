@@ -224,7 +224,7 @@ function ac(key){
 }
 var stops=[],nextId=0;
 function keys(){return ["from"].concat(stops,["to"])}
-function addStop(type){
+function addStop(type,kind){
   var key="stop"+(++nextId),row=document.createElement("div");
   var field=$("fc-from").parentElement.cloneNode(true);
   var input=field.querySelector("input"),list=field.querySelector("ul");
@@ -232,7 +232,7 @@ function addStop(type){
   input.setAttribute("aria-controls",list.id);input.setAttribute("aria-expanded","false");
   input.removeAttribute("aria-activedescendant");
   var label=document.createElement("label");
-  label.htmlFor=input.id;label.textContent=type;
+  label.className=kind;label.htmlFor=input.id;label.textContent=type;
   var actions=document.createElement("div");actions.className="fc-actions";
   function button(title,fn){
     var b=document.createElement("button");b.type="button";b.textContent=title;
@@ -244,8 +244,8 @@ function addStop(type){
   row.append(label,field,actions);$("fc-stops").appendChild(row);
   stops.push(key);ac(key);updateRoute();input.focus();
 }
-$("fc-add-load").onclick=function(){addStop("Дополнительная погрузка")};
-$("fc-add-unload").onclick=function(){addStop("Дополнительная выгрузка")};
+$("fc-add-load").onclick=function(){addStop("Дополнительная погрузка","fc-loading")};
+$("fc-add-unload").onclick=function(){addStop("Дополнительная выгрузка","fc-unloading")};
 ac("from");ac("to");
 var swap=document.createElement("button");
 swap.type="button";
