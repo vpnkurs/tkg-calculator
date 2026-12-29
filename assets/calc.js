@@ -104,6 +104,27 @@ function geocode(q,limit){
 }
 function showRoute(msg,err){var el=$("fc-route");el.textContent=msg;el.className=err?"fc-hint fc-err":"fc-hint"}
 function dur(m){var h=Math.floor(m/60),mm=m%60;return(h?h+" ч ":"")+mm+" мин"}
+// Измеряем часть пути за кольцом по полной геометрии дорожного маршрута.
+function outsideDistance(r){
+  var c=r.geometry&&r.geometry.coordinates;
+  if(!c||c.length<2)return null;
+  var total=0,outside=0;
+  for(var i=1;i<c.length;i++){
+    var a=c[i-1],b=c[i],d=hav([a[1],a[0]],[b[1],b[0]]);
+    total+=d;
+    // Делим длинные отрезки у границы с шагом не более 20 м.
+    var n=Math.max(1,Math.ceil(d*50));
+    for(var j=0;j<n;j++){
+      var t=(j+0.5)/n;
+      if(!inMkad(a[1]+t*(b[1]-a[1]),a[0]+t*(b[0]-a[0])))outside+=d/n;
+    }
+  }
+  return total?Math.round(r.distance*outside/total/100)/10:0;
+}
+var outsideNote=document.createElement("div");
+outsideNote.id="fc-outside";
+outsideNote.className="fc-hint";
+$("fc-km").insertAdjacentElement("afterend",outsideNote);
 function syncPod(ready){
   var local=ready&&!isInter(),field=$("fc-pod");
   var outside=keys().some(function(k){return isHome(addr[k])===false});
@@ -119,6 +140,7 @@ function applyRoute(){
   if(!route){calc();return}
   var inter=isInter(),back=$("fc-back").checked,km=route.km;
   $("fc-km").value=km;
+  outsideNote.textContent=inter?"":route.outside===null?"Не удалось определить пробег за МКАД.":"Из них за МКАД — около "+route.outside.toLocaleString("ru-RU")+" км";
   syncPod(true);
   enforceHours();
   $("fc-h").disabled=inter;if(inter)$("fc-hmin").textContent="Междугородний рейс: время не тарифицируется — включено 1 ч погрузки и 1 ч выгрузки.";
@@ -126,6 +148,7 @@ function applyRoute(){
   calc();
 }
 function updateRoute(){
+  outsideNote.textContent="";
   syncPod(false);
   $("fc-h").disabled=false;
   var my=++routeSeq,points=keys().map(function(k){return addr[k]}),back=$("fc-back").checked;
@@ -139,7 +162,7 @@ function updateRoute(){
   }
   if(back)points.push(addr.from);
   showRoute("Считаем маршрут…");
-  fetch(ROUTE+points.map(function(p){return p.lon+","+p.lat}).join(";")+"?overview=false")
+  fetch(ROUTE+points.map(function(p){return p.lon+","+p.lat}).join(";")+(points.some(function(p){return isHome(p)===false})?"?overview=false":"?overview=full&geometries=geojson"))
     .then(function(r){if(!r.ok)throw new Error();return r.json()})
     .then(function(j){
       if(my!==routeSeq)return;
@@ -152,6 +175,7 @@ function updateRoute(){
         if(!Number.isFinite(meters)||meters<0)throw new Error();
       }
       route={km:Math.ceil(r.distance/1000),forward:Math.ceil(meters/1000),min:Math.round(r.duration/60)};
+      route.outside=isInter()?null:outsideDistance(r);
       applyRoute();
     })
     .catch(function(){if(my!==routeSeq)return;route=null;showRoute("Не удалось рассчитать маршрут. Проверьте адреса и повторите расчёт.",true);calc()});
@@ -262,6 +286,7 @@ function calc(){
   stops.forEach(function(key){head.push($("fc-"+key).parentElement.previousElementSibling.textContent+": "+addr[key].full)});
   if(addr.to||$("fc-to").value.trim())head.push("Выгрузка: "+(addr.to?addr.to.full:$("fc-to").value.trim()));
   if(route)head.push("Расстояние: "+route.km+" км"+($("fc-back").checked?", возврат к первой погрузке включён в пробег":""));
+  if(route&&!interOn&&route.outside!==null)head.push(outsideNote.textContent);
   lastText="Заявка с сайта (предварительный расчёт)\n"+(head.length?head.join("\n")+"\n":"")+V.name+(interOn?", междугородний рейс":", "+h+" ч")+", пробег "+km+" км"+(pod&&!interOn?", подача "+pod+" км":"")+"\n"+rows.map(function(r){return r[0]+": "+fmt(r[1])}).join("\n")+"\nИтого: "+fmt(sum);
   var html='<div class="fc-total"><span>Итого</span><b>'+fmt(sum)+'</b></div><table>'+rows.map(function(r){return"<tr><td>"+esc(r[0])+"</td><td>"+fmt(r[1])+"</td></tr>"}).join("")+"</table>";
   if(interOn){
