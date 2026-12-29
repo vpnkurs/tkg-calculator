@@ -63,11 +63,13 @@ function buildHours(){
   sel.value=opts.indexOf(cur)>=0?cur:opts[0];sel.dataset.ready=1;
 }
 function travelH(){return route?route.min/60:0}
+var requestedHours=0;
+$("fc-h").addEventListener("change",function(){requestedHours=+this.value});
 function enforceHours(){
   var sel=$("fc-h"),need=travelH(),minOpt=null;
   [].forEach.call(sel.options,function(o){var ok=+o.value>=need;o.disabled=!ok;if(ok&&minOpt===null)minOpt=+o.value});
   if(minOpt===null){minOpt=+sel.options[sel.options.length-1].value;sel.options[sel.options.length-1].disabled=false}
-  if(+sel.value<minOpt)sel.value=minOpt;
+  sel.value=!isInter()&&requestedHours>=minOpt&&Array.from(sel.options).some(function(o){return +o.value===requestedHours})?requestedHours:minOpt;
   $("fc-hmin").textContent=need?"Минимум по маршруту: "+minOpt+" ч (в пути около "+dur(Math.round(need*60))+(($("fc-back").checked)?" с обратным путём":"")+"). Меньшее время выбрать нельзя.":"Минимальный заказ — "+sel.options[0].value+" часа.";
 }
 buildHours();
@@ -102,17 +104,29 @@ function geocode(q,limit){
 }
 function showRoute(msg,err){var el=$("fc-route");el.textContent=msg;el.className=err?"fc-hint fc-err":"fc-hint"}
 function dur(m){var h=Math.floor(m/60),mm=m%60;return(h?h+" ч ":"")+mm+" мин"}
+function syncPod(ready){
+  var local=ready&&!isInter(),field=$("fc-pod");
+  var outside=keys().some(function(k){return isHome(addr[k])===false});
+  var hide=ready?!local:outside||!!addr.from;
+  [field,field.labels[0],podHint].forEach(function(el){el.style.display=hide?"none":""});
+  if(!local){
+    if(outside||!addr.from||addr.from!==podFrom){
+      podFrom=null;podSeq++;field.value=0;podMsg="";podErr=false;podHint.textContent="";
+    }
+  }else if(addr.from!==podFrom){podFrom=addr.from;updatePod()}
+}
 function applyRoute(){
   if(!route){calc();return}
   var inter=isInter(),back=$("fc-back").checked,km=route.km;
   $("fc-km").value=km;
+  syncPod(true);
   enforceHours();
   $("fc-h").disabled=inter;if(inter)$("fc-hmin").textContent="Междугородний рейс: время не тарифицируется — включено 1 ч погрузки и 1 ч выгрузки.";
   showRoute("Расстояние по дорогам: "+route.km+" км, в пути около "+dur(route.min)+(back?" (включая возврат к первой погрузке).":"."));
   calc();
 }
 function updateRoute(){
-  if(addr.from!==podFrom){podFrom=addr.from;updatePod()}
+  syncPod(false);
   $("fc-h").disabled=false;
   var my=++routeSeq,points=keys().map(function(k){return addr[k]}),back=$("fc-back").checked;
   route=null;
@@ -223,8 +237,8 @@ function calc(){
   var V=T.vehicles[+$("fc-veh").value||0],k="net",mult=1;
   var interOn=isInter(),rows,sum;
   if(interOn){
-    var ikm=T.inter.both?($("fc-back").checked?km:km*2):route.forward;
-    rows=[["Подача (включено 1 ч погрузки и 1 ч выгрузки)",T.inter.base[k]],["Пробег"+(T.inter.both?" туда и обратно":$("fc-back").checked?" без оплаты возврата":"")+": "+ikm+" км × "+String(T.inter.km[k]).replace(".",",")+" ₽",ikm*T.inter.km[k]]];sum=rows[0][1]+rows[1][1];
+    var ikm=km;
+    rows=[["Подача (включено 1 ч погрузки и 1 ч выгрузки)",T.inter.base[k]],["Пробег"+($("fc-back").checked?" с возвратом":"")+": "+ikm+" км × "+String(T.inter.km[k]).replace(".",",")+" ₽",ikm*T.inter.km[k]]];sum=rows[0][1]+rows[1][1];
   }else{
   var last=V.packs[V.packs.length-1],pk=null;
   V.packs.forEach(function(x){if(!pk&&x.h>=h)pk=x});
@@ -235,7 +249,7 @@ function calc(){
   if(best.ekm){var b=best.ekm*V.extraKm[k];rows.push(["Доп. пробег: "+best.ekm+" км × "+V.extraKm[k]+" ₽",b]);sum+=b}
   }
   function add(label,val){if(val>0){val*=mult;rows.push([label,val]);sum+=val}}
-  if(interOn){podHint.textContent="Для междугороднего рейса подача за МКАД отдельно не начисляется.";podHint.className="fc-hint"}else{podHint.textContent=podMsg;podHint.className=podErr?"fc-hint fc-err":"fc-hint"}
+  if(!interOn){podHint.textContent=podMsg;podHint.className=podErr?"fc-hint fc-err":"fc-hint"}
   if(!interOn)add("Подача: "+pod+" км × "+T.podachaKm+" ₽",pod*T.podachaKm);
   var t=+$("fc-tent").value;
   add(t===1?"Растентовка бок":"Растентовка верх",t===1?T.tentBok:t===2?T.tentTop:0);
@@ -251,7 +265,7 @@ function calc(){
   lastText="Заявка с сайта (предварительный расчёт)\n"+(head.length?head.join("\n")+"\n":"")+V.name+(interOn?", междугородний рейс":", "+h+" ч")+", пробег "+km+" км"+(pod&&!interOn?", подача "+pod+" км":"")+"\n"+rows.map(function(r){return r[0]+": "+fmt(r[1])}).join("\n")+"\nИтого: "+fmt(sum);
   var html='<div class="fc-total"><span>Итого</span><b>'+fmt(sum)+'</b></div><table>'+rows.map(function(r){return"<tr><td>"+esc(r[0])+"</td><td>"+fmt(r[1])+"</td></tr>"}).join("")+"</table>";
   if(interOn){
-    html='<div class="fc-inter fc-inter-main"><b>Междугородний рейс ('+route.km+' км) — выезд за пределы Москвы и Московской области.</b> Подача '+fmt(T.inter.base[k])+' (включено 1 ч погрузки и 1 ч выгрузки) + '+String(T.inter.km[k]).replace('.',',')+' ₽/км'+(T.inter.both?' туда и обратно':'')+'. Точную стоимость подтвердит диспетчер. <a href="/mezhdugorodnie-perevozki/">Подробнее</a></div>'+html;
+    html='<div class="fc-inter fc-inter-main"><b>Междугородний рейс ('+route.km+' км).</b> Подача '+fmt(T.inter.base[k])+' (включено 1 ч погрузки и 1 ч выгрузки) + '+String(T.inter.km[k]).replace('.',',')+' ₽/км'+($('fc-back').checked?' за весь маршрут с возвратом':'')+'. Точную стоимость подтвердит диспетчер. <a href="/mezhdugorodnie-perevozki/">Подробнее</a></div>'+html;
   }
   out.innerHTML=html;
 }
