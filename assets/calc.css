@@ -32,3 +32,8 @@
 #fc-calc .fc-sug li[aria-selected=true],#fc-calc .fc-sug li:hover{background:var(--accent-bg)}
 #fc-calc .fc-inter{margin-top:14px;padding:12px 14px;border:1px dashed var(--line);border-radius:6px;font-size:.9rem}
 #fc-calc .fc-inter a{color:var(--accent)}
+
+#fc-calc .fc-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#fc-calc .fc-actions button{background:transparent;color:inherit;border:1px solid #929aa6;border-radius:6px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer}
+#fc-calc .fc-actions button:hover{border-color:#e30613}
+#fc-calc input[readonly]{background:rgba(128,140,150,.1)}

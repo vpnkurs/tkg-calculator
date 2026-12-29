@@ -2,7 +2,7 @@
 /**
  * Plugin Name: TKG Calculator
  * Description: Калькулятор грузоперевозок ТК «Грузовоз». Шорткод [tkg_calculator]. Тарифы — «Настройки → Калькулятор». Обновления — из релизов GitHub vpnkurs/tkg-calculator.
- * Version: 1.0.1
+ * Version: 1.0.2
  * Author: КУРС
  * Requires PHP: 7.4
  * Update URI: https://github.com/vpnkurs/tkg-calculator
@@ -10,7 +10,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('TKG_CALC_VERSION', '1.0.1');
+define('TKG_CALC_VERSION', '1.0.2');
 define('TKG_CALC_FILE', __FILE__);
 define('TKG_CALC_DIR', plugin_dir_path(__FILE__));
 define('TKG_CALC_URL', plugin_dir_url(__FILE__));

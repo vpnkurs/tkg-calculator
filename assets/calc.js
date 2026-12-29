@@ -49,9 +49,8 @@ function isHome(a){
 }
 function isInter(){
   if(!route||!T.inter)return false;
-  var ha=isHome(addr.from),hb=isHome(addr.to);
-  if(ha===null||hb===null)return route.km>=(T.inter.fromKm||100);
-  return !(ha&&hb);
+  var regions=keys().map(function(k){return isHome(addr[k])});
+  return regions.includes(false)||(regions.includes(null)&&route.forward>=(T.inter.fromKm||100));
 }
 
 T.vehicles.forEach(function(v,i){var o=document.createElement("option");o.value=i;o.textContent=v.name;$("fc-veh").appendChild(o)});
@@ -63,7 +62,7 @@ function buildHours(){
   opts.forEach(function(h){var o=document.createElement("option");o.value=h;o.textContent=h>last?h+" ч ("+last+" ч + "+(h-last)+" доп.)":h+" ч";sel.appendChild(o)});
   sel.value=opts.indexOf(cur)>=0?cur:opts[0];sel.dataset.ready=1;
 }
-function travelH(){return route?route.min*($("fc-back").checked?2:1)/60:0}
+function travelH(){return route?route.min/60:0}
 function enforceHours(){
   var sel=$("fc-h"),need=travelH(),minOpt=null;
   [].forEach.call(sel.options,function(o){var ok=+o.value>=need;o.disabled=!ok;if(ok&&minOpt===null)minOpt=+o.value});
@@ -105,28 +104,43 @@ function showRoute(msg,err){var el=$("fc-route");el.textContent=msg;el.className
 function dur(m){var h=Math.floor(m/60),mm=m%60;return(h?h+" ч ":"")+mm+" мин"}
 function applyRoute(){
   if(!route){calc();return}
-  var bk=$("fc-back"),bl=bk.closest("label"),inter=isInter();if(bl)bl.hidden=inter;if(inter)bk.checked=false;var back=bk.checked,km=route.km*(back?2:1);
+  var inter=isInter(),back=$("fc-back").checked,km=route.km;
   $("fc-km").value=km;
   enforceHours();
   $("fc-h").disabled=inter;if(inter)$("fc-hmin").textContent="Междугородний рейс: время не тарифицируется — включено 1 ч погрузки и 1 ч выгрузки.";
-  showRoute("Расстояние по дорогам: "+route.km+" км, в пути около "+dur(route.min)+(back?". С обратным путём: "+km+" км.":"."));
+  showRoute("Расстояние по дорогам: "+route.km+" км, в пути около "+dur(route.min)+(back?" (включая возврат к первой погрузке).":"."));
   calc();
 }
 function updateRoute(){
   if(addr.from!==podFrom){podFrom=addr.from;updatePod()}
   $("fc-h").disabled=false;
-  var a=addr.from,b=addr.to;
-  if(!a||!b){route=null;routeSeq++;(function(){var l=$("fc-back").closest("label");if(l)l.hidden=false})();enforceHours();showRoute(a||b?"Укажите второй адрес, чтобы рассчитать расстояние.":"");calc();return}
-  var my=++routeSeq;showRoute("Считаем маршрут…");
-  fetch(ROUTE+a.lon+","+a.lat+";"+b.lon+","+b.lat+"?overview=false")
+  var my=++routeSeq,points=keys().map(function(k){return addr[k]}),back=$("fc-back").checked;
+  route=null;
+  $("fc-km").value="";
+  $("fc-pts").value=stops.length;
+  enforceHours();
+  calc();
+  if(points.some(function(p){return !p})){
+    showRoute("Укажите все адреса маршрута и выберите их из подсказок.");return;
+  }
+  if(back)points.push(addr.from);
+  showRoute("Считаем маршрут…");
+  fetch(ROUTE+points.map(function(p){return p.lon+","+p.lat}).join(";")+"?overview=false")
     .then(function(r){if(!r.ok)throw new Error();return r.json()})
     .then(function(j){
       if(my!==routeSeq)return;
       if(j.code!=="Ok"||!j.routes||!j.routes.length)throw new Error();
-      route={km:Math.max(1,Math.ceil(j.routes[0].distance/1000)),min:Math.max(1,Math.round(j.routes[0].duration/60))};
+      var r=j.routes[0],meters=r.distance;
+      if(!Number.isFinite(meters)||meters<0||!Number.isFinite(r.duration)||r.duration<0)throw new Error();
+      if(back){
+        if(!r.legs||r.legs.length!==points.length-1)throw new Error();
+        meters=r.legs.slice(0,-1).reduce(function(n,leg){return n+leg.distance},0);
+        if(!Number.isFinite(meters)||meters<0)throw new Error();
+      }
+      route={km:Math.ceil(r.distance/1000),forward:Math.ceil(meters/1000),min:Math.round(r.duration/60)};
       applyRoute();
     })
-    .catch(function(){if(my!==routeSeq)return;route=null;showRoute("Не удалось рассчитать маршрут. Укажите пробег вручную.",true);calc()});
+    .catch(function(){if(my!==routeSeq)return;route=null;showRoute("Не удалось рассчитать маршрут. Проверьте адреса и повторите расчёт.",true);calc()});
 }
 function ac(key){
   var inp=$("fc-"+key),list=$("fc-"+key+"-s"),items=[],sel=-1,timer=null,seq=0;
@@ -144,7 +158,7 @@ function ac(key){
   }
   function pick(a){inp.value=a.full;addr[key]=a;items=[];seq++;close();updateRoute()}
   inp.addEventListener("input",function(){
-    var had=addr[key];addr[key]=null;clearTimeout(timer);
+    seq++;items=[];close();var had=addr[key];addr[key]=null;clearTimeout(timer);
     if(had)updateRoute();
     var q=inp.value.trim();
     if(q.length<3){items=[];close();return}
@@ -163,27 +177,54 @@ function ac(key){
     setTimeout(function(){
       close();
       var q=inp.value.trim();
-      if(addr[key]||q.length<3)return;
+      if(!inp.isConnected||document.activeElement===inp||addr[key]||q.length<3)return;
       var my=++seq;
-      geocode(q,1).then(function(r){if(my!==seq||addr[key])return;if(r[0]){addr[key]=r[0];updateRoute()}else showRoute("Адрес «"+q+"» не найден. Уточните его или укажите пробег вручную.",true)}).catch(function(){});
+      geocode(q,1).then(function(r){if(!inp.isConnected||my!==seq||addr[key])return;if(r[0]){addr[key]=r[0];updateRoute()}else showRoute("Адрес «"+q+"» не найден. Уточните его.",true)}).catch(function(){});
     },200);
   });
 }
+var stops=[],nextId=0;
+function keys(){return ["from"].concat(stops,["to"])}
+function addStop(type){
+  var key="stop"+(++nextId),row=document.createElement("div");
+  var field=$("fc-from").parentElement.cloneNode(true);
+  var input=field.querySelector("input"),list=field.querySelector("ul");
+  input.id="fc-"+key;input.value="";list.id=input.id+"-s";list.hidden=true;list.textContent="";
+  input.setAttribute("aria-controls",list.id);input.setAttribute("aria-expanded","false");
+  input.removeAttribute("aria-activedescendant");
+  var label=document.createElement("label");
+  label.htmlFor=input.id;label.textContent=type;
+  var actions=document.createElement("div");actions.className="fc-actions";
+  function button(title,fn){
+    var b=document.createElement("button");b.type="button";b.textContent=title;
+    b.addEventListener("click",fn);actions.appendChild(b);
+  }
+  button("Удалить",function(){
+    stops.splice(stops.indexOf(key),1);delete addr[key];row.remove();updateRoute();
+  });
+  row.append(label,field,actions);$("fc-stops").appendChild(row);
+  stops.push(key);ac(key);updateRoute();input.focus();
+}
+$("fc-add-load").onclick=function(){addStop("Дополнительная погрузка")};
+$("fc-add-unload").onclick=function(){addStop("Дополнительная выгрузка")};
 ac("from");ac("to");
-$("fc-back").addEventListener("change",applyRoute);
+$("fc-back").addEventListener("change",updateRoute);
 $("fc-pod").addEventListener("input",function(){podSeq++;podMsg=addr.from?"Подача изменена вручную.":"";podErr=false;podHint.textContent=podMsg;podHint.className="fc-hint"});
-$("fc-km").addEventListener("input",function(){if(route)showRoute("Пробег изменён вручную.")});
+
 $("fc-form").addEventListener("submit",function(e){e.preventDefault()});
 
 function calc(){
-  var h=Math.ceil(+$("fc-h").value),km=+$("fc-km").value||0,pod=+$("fc-pod").value||0,pts=Math.max(0,Math.floor(+$("fc-pts").value||0));
+  var h=Math.ceil(+$("fc-h").value),km=route?route.km:0,pod=+$("fc-pod").value||0,pts=stops.length;
   var out=$("fc-out");lastText="";
+  if(!route&&(stops.length||$("fc-from").value.trim()||$("fc-to").value.trim()||$("fc-back").checked)){
+    out.textContent="Стоимость появится после расчёта маршрута.";return;
+  }
   if(!(h>0)){out.innerHTML='<p class="fc-err">Укажите время работы, минимум 1 час.</p>';return}
   var V=T.vehicles[+$("fc-veh").value||0],k="net",mult=1;
   var interOn=isInter(),rows,sum;
   if(interOn){
-    var ikm=km*(T.inter.both?2:1);
-    rows=[["Подача (включено 1 ч погрузки и 1 ч выгрузки)",T.inter.base[k]],["Пробег"+(T.inter.both?" туда и обратно":"")+": "+ikm+" км × "+String(T.inter.km[k]).replace(".",",")+" ₽",ikm*T.inter.km[k]]];sum=rows[0][1]+rows[1][1];
+    var ikm=T.inter.both?($("fc-back").checked?km:km*2):route.forward;
+    rows=[["Подача (включено 1 ч погрузки и 1 ч выгрузки)",T.inter.base[k]],["Пробег"+(T.inter.both?" туда и обратно":$("fc-back").checked?" без оплаты возврата":"")+": "+ikm+" км × "+String(T.inter.km[k]).replace(".",",")+" ₽",ikm*T.inter.km[k]]];sum=rows[0][1]+rows[1][1];
   }else{
   var last=V.packs[V.packs.length-1],pk=null;
   V.packs.forEach(function(x){if(!pk&&x.h>=h)pk=x});
@@ -204,8 +245,9 @@ function calc(){
   if(nl>0){var lh=Math.max(h,(T.loader&&T.loader.minHours)||4),lr=(T.loader&&T.loader.rate)||950;add("Грузчики: "+nl+" × "+lh+" ч × "+fmt(lr),nl*lh*lr);}
   var head=[];
   if(addr.from||$("fc-from").value.trim())head.push("Погрузка: "+(addr.from?addr.from.full:$("fc-from").value.trim()));
+  stops.forEach(function(key){head.push($("fc-"+key).parentElement.previousElementSibling.textContent+": "+addr[key].full)});
   if(addr.to||$("fc-to").value.trim())head.push("Выгрузка: "+(addr.to?addr.to.full:$("fc-to").value.trim()));
-  if(route)head.push("Расстояние: "+route.km+" км"+($("fc-back").checked?", с обратным путём "+route.km*2+" км":""));
+  if(route)head.push("Расстояние: "+route.km+" км"+($("fc-back").checked?", возврат к первой погрузке включён в пробег":""));
   lastText="Заявка с сайта (предварительный расчёт)\n"+(head.length?head.join("\n")+"\n":"")+V.name+(interOn?", междугородний рейс":", "+h+" ч")+", пробег "+km+" км"+(pod&&!interOn?", подача "+pod+" км":"")+"\n"+rows.map(function(r){return r[0]+": "+fmt(r[1])}).join("\n")+"\nИтого: "+fmt(sum);
   var html='<div class="fc-total"><span>Итого</span><b>'+fmt(sum)+'</b></div><table>'+rows.map(function(r){return"<tr><td>"+esc(r[0])+"</td><td>"+fmt(r[1])+"</td></tr>"}).join("")+"</table>";
   if(interOn){
@@ -229,6 +271,5 @@ $("fc-send").addEventListener("click",function(){
     .then(function(j){if(j&&j.success){goal("calc_lead");st.className="fc-ok";st.textContent="Заявка отправлена. Менеджер свяжется с вами.";btn.textContent="Заявка отправлена"}else{throw new Error()}})
     .catch(function(){btn.disabled=false;btn.textContent="Отправить заявку";st.className="fc-err";st.textContent="Не удалось отправить заявку. Позвоните нам: +7 (495) 641-21-22.";});
 });
-enforceHours();
-calc();
+updateRoute();
 })();
